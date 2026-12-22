@@ -1,0 +1,6 @@
+{
+  "mode": "AES-CTR+HMAC-SHA256",
+  "nonce": "aZRomWOQGCVoIxf1Oue+QQ==",
+  "ciphertext": "73qvzLyK0VLiNJ0UUyr6C2S8awQGusy30mG9iTchwHG/2B86rLiK7QJAX6RejKlmVhraH+6CKq8MJB9XTQdh2AhthTwQcy74yTAYimU=",
+  "hmac": "y5Xt043dWR1/yGlhOJ3gw0jrbP4kTJ98PRd2AcDeln4="
+}

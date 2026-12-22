@@ -1,0 +1,23 @@
+
+=== VERIFICATION C1 : AES-GCM ===
+[PASS] Image GCM : 0 bloc duplique (blocs=0)
+[PASS] Image GCM : entropie proche de 8 (entropie=7.9991)
+[PASS] Deux notes identiques -> deux chiffres differents
+Preuve visuelle : /home/ayoub/crypto-fails/outputs/week2/c1_compare_gcm.png
+
+=== VERIFICATION C2 : secrets ===
+[PASS] Deux tokens dans la meme seconde differents
+[PASS] Fenetre random +-30s ne retrouve aucun token
+[PASS] Token expire refuse
+
+=== VERIFICATION C3 : MASTER_KEY + HKDF ===
+[PASS] Cle d'Alice refusee sur la note de Bob (InvalidTag)
+[PASS] Demarrage refuse sans MASTER_KEY
+[PASS] Aucune cle hexadecimale litterale dans secure.py
+
+=== VERIFICATION C4 : Nonce unique + HMAC-SHA256 ===
+[PASS] Nonces differents a chaque export
+[PASS] C1 XOR C2 != P1 XOR P2
+[PASS] Export modifie rejete par HMAC-SHA256
+
+RESULTAT GLOBAL : TOUT EST PASS

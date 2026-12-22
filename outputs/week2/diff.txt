@@ -1,0 +1,213 @@
+--- cryptofails/vulnerable.py	2026-12-19 03:20:09.389430500 +0100
++++ cryptofails/secure.py	2026-12-19 19:39:38.609051498 +0100
+@@ -1,10 +1,15 @@
+ import base64
++import hashlib
++import hmac
+ import json
+-import random
++import os
++import secrets
+ import string
+ from pathlib import Path
+-from cryptography.hazmat.primitives import padding
++from cryptography.hazmat.primitives import hashes
+ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
++from cryptography.hazmat.primitives.ciphers.aead import AESGCM
++from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+ 
+ from cryptofails.common import (
+     DATA_DIR,
+@@ -19,20 +24,30 @@
+ )
+ from cryptofails.imaging import from_raw, to_raw
+ 
+-# [VULN C3] Clé AES-256 codée en dur dans le source, partagée par tous les utilisateurs
+-HARDCODED_KEY = bytes.fromhex(
+-    "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+-)
+ 
+-# [VULN C4] Nonce fixe réutilisé à chaque export AES-CTR (sans MAC)
+-FIXED_CTR_NONCE = b"\x00" * 16
++# [FIX C3] Clé maître lue depuis l'environnement (refus de démarrer si absente)
++def _load_master_key() -> bytes:
++    raw = os.environ.get("MASTER_KEY")
++    if not raw:
++        raise RuntimeError(
++            "Variable d'environnement MASTER_KEY absente. "
++            "Définis-la en hexadécimal (64 caractères) ou base64."
++        )
++    try:
++        key = bytes.fromhex(raw)
++    except ValueError:
++        key = base64.b64decode(raw)
++    if len(key) != 32:
++        raise RuntimeError("MASTER_KEY doit faire exactement 32 octets (AES-256).")
++    return key
+ 
+ 
+-class VulnerableApp:
+-    """Application de démonstration contenant uniquement les 4 erreurs C1..C4."""
++class SecureApp:
++    """Application corrigée : mêmes fonctionnalités, uniquement les 4 blocs [FIX C1..C4]."""
+ 
+     def __init__(self, data_dir: Path | None = None, clock: Clock | None = None):
+-        self.data_dir = data_dir or (DATA_DIR / "vuln")
++        self.master_key = _load_master_key()
++        self.data_dir = data_dir or (DATA_DIR / "secure")
+         self.exports_dir = self.data_dir / "exports"
+         self.users_path = self.data_dir / "users.json"
+         self.notes_path = self.data_dir / "notes.json"
+@@ -67,27 +82,29 @@
+             return False
+         return verify_password(password, user["password_hash"])
+ 
+-    def _derive_user_key(self, username: str) -> bytes:
+-        # [VULN C3] Ignore username : renvoie toujours la même clé codée en dur
+-        return HARDCODED_KEY
++    def _derive_user_key(self, username: str, length: int = 32, purpose: str = "notes") -> bytes:
++        # [FIX C3] Dérivation d'une clé unique par utilisateur via HKDF-SHA256
++        hkdf = HKDF(
++            algorithm=hashes.SHA256(),
++            length=length,
++            salt=None,
++            info=f"{purpose}:{username}".encode("utf-8"),
++        )
++        return hkdf.derive(self.master_key)
+ 
+     def _encrypt_bytes(self, plaintext: bytes, key: bytes) -> str:
+-        # [VULN C1] Chiffrement AES-ECB (pas de nonce/IV, blocs identiques -> même chiffré)
+-        padder = padding.PKCS7(128).padder()
+-        padded = padder.update(plaintext) + padder.finalize()
+-        cipher = Cipher(algorithms.AES(key), modes.ECB())
+-        encryptor = cipher.encryptor()
+-        ct = encryptor.update(padded) + encryptor.finalize()
+-        return base64.b64encode(ct).decode("ascii")
++        # [FIX C1] Chiffrement authentifié AES-GCM avec nonce aléatoire unique (12 octets)
++        nonce = os.urandom(12)
++        aesgcm = AESGCM(key)
++        ct_with_tag = aesgcm.encrypt(nonce, plaintext, None)
++        return base64.b64encode(nonce + ct_with_tag).decode("ascii")
+ 
+     def _decrypt_bytes(self, payload_b64: str, key: bytes) -> bytes:
+-        # [VULN C1] Déchiffrement AES-ECB correspondant
+-        ct = base64.b64decode(payload_b64)
+-        cipher = Cipher(algorithms.AES(key), modes.ECB())
+-        decryptor = cipher.decryptor()
+-        padded = decryptor.update(ct) + decryptor.finalize()
+-        unpadder = padding.PKCS7(128).unpadder()
+-        return unpadder.update(padded) + unpadder.finalize()
++        # [FIX C1] Déchiffrement AES-GCM (lève InvalidTag si clé fausse ou donnée modifiée)
++        blob = base64.b64decode(payload_b64)
++        nonce, ct_with_tag = blob[:12], blob[12:]
++        aesgcm = AESGCM(key)
++        return aesgcm.decrypt(nonce, ct_with_tag, None)
+ 
+     def add_note(self, username: str, title: str, content: str) -> dict:
+         if username not in self._users():
+@@ -116,10 +133,8 @@
+     def request_reset(self, username: str) -> str:
+         if username not in self._users():
+             raise ValueError(f"Utilisateur inconnu : {username}")
+-        # [VULN C2] Token généré avec random initialisé sur la seconde courante
+-        random.seed(int(self.clock.now()))
+-        alphabet = string.ascii_letters + string.digits
+-        token = "".join(random.choices(alphabet, k=32))
++        # [FIX C2] Générateur cryptographiquement sûr (secrets)
++        token = secrets.token_urlsafe(32)
+         resets = self._resets()
+         resets.append(
+             {
+@@ -139,7 +154,7 @@
+         for rec in resets:
+             if (
+                 rec["username"] == username
+-                and rec["token"] == token
++                and hmac.compare_digest(rec["token"], token)
+                 and not rec["used"]
+                 and now <= rec["expires_at"]
+             ):
+@@ -155,10 +170,9 @@
+         users = self._users()
+         if username not in users:
+             raise ValueError(f"Utilisateur inconnu : {username}")
+-        # [VULN C2] Mot de passe temporaire généré avec random (graine = seconde courante)
+-        random.seed(int(self.clock.now()))
++        # [FIX C2] Mot de passe temporaire généré avec secrets.choice
+         alphabet = string.ascii_letters + string.digits + "!@#$%"
+-        temp_pwd = "".join(random.choices(alphabet, k=12))
++        temp_pwd = "".join(secrets.choice(alphabet) for _ in range(12))
+         users[username]["password_hash"] = hash_password(temp_pwd)
+         save_json(self.users_path, users)
+         return temp_pwd
+@@ -169,19 +183,23 @@
+             {"user": username, "notes_count": len(user_notes), "extra": extra_text},
+             ensure_ascii=False,
+         ).encode("utf-8")
+-        key = self._derive_user_key(username)
+-        # [VULN C4] AES-CTR avec nonce constant FIXED_CTR_NONCE et sans MAC
+-        cipher = Cipher(algorithms.AES(key), modes.CTR(FIXED_CTR_NONCE))
++        # [FIX C4] Clés distinctes (chiffrement + MAC) issues de HKDF + nonce aléatoire unique
++        derived = self._derive_user_key(username, length=64, purpose="export")
++        enc_key, mac_key = derived[:32], derived[32:]
++        nonce = os.urandom(16)
++        cipher = Cipher(algorithms.AES(enc_key), modes.CTR(nonce))
+         encryptor = cipher.encryptor()
+         ct = encryptor.update(payload) + encryptor.finalize()
++        tag = hmac.new(mac_key, nonce + ct, hashlib.sha256).digest()
+         self.exports_dir.mkdir(parents=True, exist_ok=True)
+         out_path = self.exports_dir / f"{export_name}.json"
+         save_json(
+             out_path,
+             {
+-                "mode": "AES-CTR",
+-                "nonce": base64.b64encode(FIXED_CTR_NONCE).decode("ascii"),
++                "mode": "AES-CTR+HMAC-SHA256",
++                "nonce": base64.b64encode(nonce).decode("ascii"),
+                 "ciphertext": base64.b64encode(ct).decode("ascii"),
++                "hmac": base64.b64encode(tag).decode("ascii"),
+             },
+         )
+         return out_path
+@@ -192,9 +210,14 @@
+             raise FileNotFoundError(f"Sauvegarde introuvable : {backup_path}")
+         nonce = base64.b64decode(data["nonce"])
+         ct = base64.b64decode(data["ciphertext"])
+-        key = self._derive_user_key(username)
+-        # [VULN C4] Aucune vérification d'intégrité (pas de MAC) avant déchiffrement
+-        cipher = Cipher(algorithms.AES(key), modes.CTR(nonce))
++        provided_tag = base64.b64decode(data["hmac"])
++        derived = self._derive_user_key(username, length=64, purpose="export")
++        enc_key, mac_key = derived[:32], derived[32:]
++        # [FIX C4] Vérification HMAC-SHA256 en temps constant (bonus : compare_digest)
++        expected_tag = hmac.new(mac_key, nonce + ct, hashlib.sha256).digest()
++        if not hmac.compare_digest(expected_tag, provided_tag):
++            raise ValueError("Intégrité invalide : export modifié ou clé incorrecte.")
++        cipher = Cipher(algorithms.AES(enc_key), modes.CTR(nonce))
+         decryptor = cipher.decryptor()
+         plaintext = decryptor.update(ct) + decryptor.finalize()
+         return json.loads(plaintext.decode("utf-8"))
+@@ -205,15 +228,16 @@
+         img = load_rgb_image(image_path)
+         raw = to_raw(img)
+         key = self._derive_user_key("image")
+-        # [VULN C1] Chiffrement AES-ECB directement sur les pixels bruts RGB
+-        cipher = Cipher(algorithms.AES(key), modes.ECB())
+-        encryptor = cipher.encryptor()
+-        ct = encryptor.update(raw) + encryptor.finalize()
+-        out_img = from_raw(ct, img.size)
++        # [FIX C1] AES-GCM sur les pixels bruts ; tag tronqué uniquement pour l'aperçu PNG
++        nonce = os.urandom(12)
++        aesgcm = AESGCM(key)
++        ct_with_tag = aesgcm.encrypt(nonce, raw, None)
++        preview_bytes = ct_with_tag[: len(raw)]
++        out_img = from_raw(preview_bytes, img.size)
+         out_path.parent.mkdir(parents=True, exist_ok=True)
+         out_img.save(out_path)
+         return {
+-            "duplicate_blocks": count_duplicate_blocks(ct),
+-            "entropy": round(shannon_entropy(ct), 4),
++            "duplicate_blocks": count_duplicate_blocks(preview_bytes),
++            "entropy": round(shannon_entropy(preview_bytes), 4),
+             "out_path": str(out_path),
+         }
