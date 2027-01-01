@@ -6,10 +6,12 @@ Mini-application Python de stockage de notes chiffrées, réinitialisation de mo
 
 ## Installation
 
+**Prérequis :** Python 3.10+
+
     python3 -m venv .venv
     source .venv/bin/activate
     python -m pip install -r requirements.txt
-    **Prérequis :** Python 3.10+
+    
 
 ## Démonstrations
 

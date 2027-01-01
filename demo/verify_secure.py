@@ -87,7 +87,7 @@ def main() -> None:
     tok2 = app.request_reset("alice")
     all_ok &= _status("Deux tokens dans la meme seconde differents", tok1 != tok2)
 
-    alphabet_tok = string.ascii_letters + string.digits + "-_"
+    alphabet_tok = string.ascii_letters + string.digits
     found = False
     for guess_ts in range(FIXED_TS - 30, FIXED_TS + 31):
         random.seed(guess_ts)
