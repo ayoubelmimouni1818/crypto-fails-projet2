@@ -16,6 +16,7 @@ from cryptofails.common import (
     validate_password,
     validate_username,
     verify_password,
+    validate_export_name,
 )
 from cryptofails.imaging import from_raw, to_raw
 
@@ -164,6 +165,7 @@ class VulnerableApp:
         return temp_pwd
 
     def export_backup(self, username: str, export_name: str, extra_text: str = "") -> Path:
+        export_name = validate_export_name(export_name)
         user_notes = [n for n in self._notes() if n["username"] == username]
         payload = json.dumps(
             {"user": username, "notes_count": len(user_notes), "extra": extra_text},

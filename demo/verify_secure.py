@@ -87,17 +87,29 @@ def main() -> None:
     tok2 = app.request_reset("alice")
     all_ok &= _status("Deux tokens dans la meme seconde differents", tok1 != tok2)
 
-    alphabet_tok = string.ascii_letters + string.digits
+    alphabet_tok = string.ascii_letters + string.digits + "-_"
     found = False
     for guess_ts in range(FIXED_TS - 30, FIXED_TS + 31):
         random.seed(guess_ts)
-        if "".join(random.choices(alphabet_tok, k=32)) == tok1:
+        if "".join(random.choices(alphabet_tok, k=len(tok1))) == tok1:
             found = True
             break
     all_ok &= _status("Fenetre random +-30s ne retrouve aucun token", not found)
 
+    # Test usage unique : tok2 est valide une fois, puis refuse au second essai
+    used_once_ok = app.confirm_reset("alice", tok2, "NewValidPass123!")
+    reused_blocked = not app.confirm_reset("alice", tok2, "AnotherPass123!")
+    all_ok &= _status("Token a usage unique", used_once_ok and reused_blocked)
+
+    # Test mots de passe temporaires
+    tmp1 = app.issue_temp_password("bob")
+    tmp2 = app.issue_temp_password("bob")
+    all_ok &= _status("Deux mots de passe temporaires differents", tmp1 != tmp2)
+
+    # Test expiration
+    tok_exp = app.request_reset("alice")
     clock.advance(TOKEN_TTL_SECONDS + 1)
-    expired_ok = not app.confirm_reset("alice", tok1, "NewValidPass123!")
+    expired_ok = not app.confirm_reset("alice", tok_exp, "NewValidPass123!")
     all_ok &= _status("Token expire refuse", expired_ok)
 
     print("\n=== VERIFICATION C3 : MASTER_KEY + HKDF ===")

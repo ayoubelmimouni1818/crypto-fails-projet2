@@ -11,7 +11,13 @@ def build_app(mode: str):
         return VulnerableApp()
     if mode == "secure":
         from cryptofails.secure import SecureApp
-        return SecureApp()
+
+        try:
+            return SecureApp()
+        except RuntimeError as exc:
+            print(f"[ERREUR] {exc}")
+            print('Exemple : export MASTER_KEY=$(python -c "import os; print(os.urandom(32).hex())")')
+            raise SystemExit(1)
     raise ValueError(f"Mode inconnu : {mode}")
 
 

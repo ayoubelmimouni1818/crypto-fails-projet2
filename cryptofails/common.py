@@ -75,3 +75,9 @@ def save_json(path: Path, data) -> None:
     tmp_path = path.with_suffix(path.suffix + ".tmp")
     tmp_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp_path, path)
+
+
+def validate_export_name(name: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name):
+        raise ValueError("Nom d'export invalide (utilisez uniquement lettres, chiffres, _ ou -).")
+    return name

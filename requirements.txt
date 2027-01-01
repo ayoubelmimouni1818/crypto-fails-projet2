@@ -1,2 +1,2 @@
-cryptography
-pillow
+cryptography>=42
+pillow>=10

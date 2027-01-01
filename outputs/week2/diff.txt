@@ -1,5 +1,5 @@
---- cryptofails/vulnerable.py	2026-12-19 03:20:09.389430500 +0100
-+++ cryptofails/secure.py	2026-12-19 19:39:38.609051498 +0100
+--- cryptofails/vulnerable.py	2027-01-01 03:26:27.930478975 +0100
++++ cryptofails/secure.py	2027-01-01 03:41:27.878720560 +0100
 @@ -1,10 +1,15 @@
  import base64
 +import hashlib
@@ -18,7 +18,15 @@
  
  from cryptofails.common import (
      DATA_DIR,
-@@ -19,20 +24,30 @@
+@@ -13,27 +18,37 @@
+     hash_password,
+     load_json,
+     save_json,
++    validate_export_name,
+     validate_password,
+     validate_username,
+     verify_password,
+-    validate_export_name,
  )
  from cryptofails.imaging import from_raw, to_raw
  
@@ -58,7 +66,7 @@
          self.exports_dir = self.data_dir / "exports"
          self.users_path = self.data_dir / "users.json"
          self.notes_path = self.data_dir / "notes.json"
-@@ -67,27 +82,29 @@
+@@ -68,27 +83,29 @@
              return False
          return verify_password(password, user["password_hash"])
  
@@ -105,7 +113,7 @@
  
      def add_note(self, username: str, title: str, content: str) -> dict:
          if username not in self._users():
-@@ -116,10 +133,8 @@
+@@ -117,10 +134,8 @@
      def request_reset(self, username: str) -> str:
          if username not in self._users():
              raise ValueError(f"Utilisateur inconnu : {username}")
@@ -118,16 +126,19 @@
          resets = self._resets()
          resets.append(
              {
-@@ -139,7 +154,7 @@
+@@ -138,9 +153,10 @@
+         now = int(self.clock.now())
+         resets = self._resets()
          for rec in resets:
++            # Durcissement bonus (non compté comme erreur) : compare_digest sur octets UTF-8
              if (
                  rec["username"] == username
 -                and rec["token"] == token
-+                and hmac.compare_digest(rec["token"], token)
++                and hmac.compare_digest(rec["token"].encode("utf-8"), token.encode("utf-8"))
                  and not rec["used"]
                  and now <= rec["expires_at"]
              ):
-@@ -155,10 +170,9 @@
+@@ -156,10 +172,9 @@
          users = self._users()
          if username not in users:
              raise ValueError(f"Utilisateur inconnu : {username}")
@@ -140,7 +151,7 @@
          users[username]["password_hash"] = hash_password(temp_pwd)
          save_json(self.users_path, users)
          return temp_pwd
-@@ -169,19 +183,23 @@
+@@ -171,19 +186,23 @@
              {"user": username, "notes_count": len(user_notes), "extra": extra_text},
              ensure_ascii=False,
          ).encode("utf-8")
@@ -169,7 +180,7 @@
              },
          )
          return out_path
-@@ -192,9 +210,14 @@
+@@ -194,9 +213,14 @@
              raise FileNotFoundError(f"Sauvegarde introuvable : {backup_path}")
          nonce = base64.b64decode(data["nonce"])
          ct = base64.b64decode(data["ciphertext"])
@@ -187,7 +198,7 @@
          decryptor = cipher.decryptor()
          plaintext = decryptor.update(ct) + decryptor.finalize()
          return json.loads(plaintext.decode("utf-8"))
-@@ -205,15 +228,16 @@
+@@ -207,15 +231,16 @@
          img = load_rgb_image(image_path)
          raw = to_raw(img)
          key = self._derive_user_key("image")

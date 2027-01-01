@@ -18,6 +18,7 @@ from cryptofails.common import (
     hash_password,
     load_json,
     save_json,
+    validate_export_name,
     validate_password,
     validate_username,
     verify_password,
@@ -152,9 +153,10 @@ class SecureApp:
         now = int(self.clock.now())
         resets = self._resets()
         for rec in resets:
+            # Durcissement bonus (non compté comme erreur) : compare_digest sur octets UTF-8
             if (
                 rec["username"] == username
-                and hmac.compare_digest(rec["token"], token)
+                and hmac.compare_digest(rec["token"].encode("utf-8"), token.encode("utf-8"))
                 and not rec["used"]
                 and now <= rec["expires_at"]
             ):
@@ -178,6 +180,7 @@ class SecureApp:
         return temp_pwd
 
     def export_backup(self, username: str, export_name: str, extra_text: str = "") -> Path:
+        export_name = validate_export_name(export_name)
         user_notes = [n for n in self._notes() if n["username"] == username]
         payload = json.dumps(
             {"user": username, "notes_count": len(user_notes), "extra": extra_text},
